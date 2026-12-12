@@ -11,9 +11,11 @@ public final class BrushStroke {
     public final List<Cubic> segs;
     public final int color;
     public final double size;
+    /** Limite de pointe des coins ; <= 1 : jointures rondes. */
+    public final double miterLimit;
 
-    public BrushStroke(List<Cubic> segs, int color, double size) {
-        this.segs = segs; this.color = color; this.size = size;
+    public BrushStroke(List<Cubic> segs, int color, double size, double miterLimit) {
+        this.segs = segs; this.color = color; this.size = size; this.miterLimit = miterLimit;
     }
 
     public boolean isDot() {
@@ -31,7 +33,7 @@ public final class BrushStroke {
         }
     }
 
-    /** Points de la ligne centrale, espacés d'au plus {@code step} (pour les tests et la sélection). */
+    /** Points de la ligne centrale (x, y, rayon), espacés d'au plus {@code step}. */
     public double[] centerline(double step) {
         List<double[]> pts = new ArrayList<>();
         for (Cubic c : segs) {
@@ -92,8 +94,8 @@ public final class BrushStroke {
 
     /**
      * Contour du tracé sous forme d'un ensemble de polygones fermés, TOUS orientés dans le même sens.
-     * À remplir ensemble avec la règle NON-ZERO : le résultat est exactement l'union des disques
-     * balayés par le pinceau (pas d'annulation de winding dans les boucles serrées ni aux coins).
+     * À remplir ensemble avec la règle NON-ZERO : le résultat est l'union des disques balayés par le
+     * pinceau, plus, aux coins, la pointe (miter) ou le biseau selon {@link #miterLimit}.
      *
      * @param scale pixels écran par unité de scène (zoom)
      * @param tolPx erreur de flèche tolérée en pixels écran
@@ -115,25 +117,30 @@ public final class BrushStroke {
                 boolean samePos = Math.hypot(first.x - last.x, first.y - last.y) < 1e-9;
                 boolean sameTan = first.tx * last.tx + first.ty * last.ty > 0.999999;
                 if (samePos && sameTan) part.remove(0);   // jonction lisse : fusion
-                // sinon : coin. Les deux échantillons restent ; chaque côté reçoit un capuchon rond.
+                // sinon : coin. Les deux échantillons restent (arête de longueur nulle).
             }
             s.addAll(part);
         }
+        boolean miter = miterLimit > 1.0;
         int m = s.size();
         int runStart = -1;
+        boolean startRound = true;
         for (int i = 0; i + 1 < m; i++) {
             Sample p = s.get(i), q = s.get(i + 1);
             double dx = q.x - p.x, dy = q.y - p.y, dl = Math.hypot(dx, dy);
-            if (dl < 1e-9) {                       // coin : on coupe, les capuchons ronds font la jointure
-                if (runStart >= 0) { polys.add(runPoly(s, runStart, i, tol)); runStart = -1; }
+            if (dl < 1e-9) {                          // coin
+                if (runStart >= 0) { polys.add(runPoly(s, runStart, i, tol, startRound, !miter)); runStart = -1; }
+                if (miter) { double[] w = joinWedge(p, q, tol); if (w != null) polys.add(w); }
+                startRound = !miter;                  // le tronçon suivant commence à plat sur le coin
             } else if (foldedEdge(p, q, dx, dy, dl)) {   // courbure plus serrée que le rayon : capsule
-                if (runStart >= 0) { polys.add(runPoly(s, runStart, i, tol)); runStart = -1; }
+                if (runStart >= 0) { polys.add(runPoly(s, runStart, i, tol, startRound, true)); runStart = -1; }
                 polys.add(capsule(p, q, tol));
+                startRound = true;
             } else if (runStart < 0) {
                 runStart = i;
             }
         }
-        if (runStart >= 0) polys.add(runPoly(s, runStart, m - 1, tol));
+        if (runStart >= 0) polys.add(runPoly(s, runStart, m - 1, tol, startRound, true));
         if (polys.isEmpty()) {
             Sample p = s.get(0);
             polys.add(ccw(circle(p.x, p.y, p.r, tol)));
@@ -152,8 +159,8 @@ public final class BrushStroke {
         return false;
     }
 
-    /** Polygone d'un tronçon lisse [a..b] avec capuchons ronds aux deux bouts. */
-    private static double[] runPoly(List<Sample> s, int a, int b, double tol) {
+    /** Polygone d'un tronçon lisse [a..b] ; bouts ronds ou plats (plats : un coin les complète). */
+    private static double[] runPoly(List<Sample> s, int a, int b, double tol, boolean startRound, boolean endRound) {
         DList left = new DList(), right = new DList();
         for (int i = a; i <= b; i++) {
             Sample p = s.get(i);
@@ -164,10 +171,34 @@ public final class BrushStroke {
         Sample f = s.get(a), l = s.get(b);
         DList poly = new DList();
         poly.addAll(left);
-        arc(poly, l.x, l.y, l.r, Math.atan2(l.ty, l.tx) + Math.PI / 2, -Math.PI, tol);   // avant
+        if (endRound) arc(poly, l.x, l.y, l.r, Math.atan2(l.ty, l.tx) + Math.PI / 2, -Math.PI, tol);
         for (int i = right.size() - 1; i >= 0; i--) poly.add(right.x(i), right.y(i));
-        arc(poly, f.x, f.y, f.r, Math.atan2(f.ty, f.tx) - Math.PI / 2, -Math.PI, tol);   // arrière
+        if (startRound) arc(poly, f.x, f.y, f.r, Math.atan2(f.ty, f.tx) - Math.PI / 2, -Math.PI, tol);
         return ccw(poly.toArray());
+    }
+
+    /**
+     * Jointure d'un coin : pointe (miter) si le rapport 1/cos(α/2) ne dépasse pas la limite, sinon biseau.
+     * Quasi-demi-tour : disque (un biseau ferait un bout plat).
+     */
+    private double[] joinWedge(Sample p, Sample q, double tol) {
+        double cross = p.tx * q.ty - p.ty * q.tx, dot = p.tx * q.tx + p.ty * q.ty;
+        if (Math.abs(cross) < 1e-9 && dot > 0) return null;
+        if (dot < -0.98) return ccw(circle(p.x, p.y, p.r, tol));
+        double side = cross > 0 ? -1 : 1;          // côté extérieur du virage
+        double r = p.r;
+        double n0x = -p.ty, n0y = p.tx, n1x = -q.ty, n1y = q.tx;
+        double cosHalf = Math.sqrt(Math.max(0, (1 + dot) / 2));
+        double ratio = cosHalf < 1e-9 ? Double.MAX_VALUE : 1.0 / cosHalf;
+        DList w = new DList();
+        w.add(p.x, p.y);
+        w.add(p.x + side * n0x * r, p.y + side * n0y * r);
+        if (ratio <= miterLimit) {
+            double k = side * r / (1 + dot);
+            w.add(p.x + (n0x + n1x) * k, p.y + (n0y + n1y) * k);
+        }
+        w.add(p.x + side * n1x * r, p.y + side * n1y * r);
+        return ccw(w.toArray());
     }
 
     /** Enveloppe convexe de deux disques (capsule à rayons variables). */

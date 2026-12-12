@@ -221,7 +221,16 @@ public class BrushTest {
             }
         }
         try (PrintWriter pw = new PrintWriter(new File(outDir, name + "_meta.json"))) {
-            pw.printf(Locale.ROOT, "{\"scale\":%f,\"ox\":%f,\"oy\":%f,\"w\":%d,\"h\":%d,\"r\":%f}%n", scale, ox, oy, w, h, r);
+            StringBuilder cs = new StringBuilder();
+            double[] ta = new double[2], tb = new double[2];
+            for (int i = 1; i < s.segs.size(); i++) {
+                s.segs.get(i - 1).tangent(1, ta); s.segs.get(i).tangent(0, tb);
+                if (ta[0] * tb[0] + ta[1] * tb[1] < 0.999) {
+                    if (cs.length() > 0) cs.append(',');
+                    cs.append(String.format(Locale.ROOT, "[%.4f,%.4f]", s.segs.get(i).x0, s.segs.get(i).y0));
+                }
+            }
+            pw.printf(Locale.ROOT, "{\"scale\":%f,\"ox\":%f,\"oy\":%f,\"w\":%d,\"h\":%d,\"r\":%f,\"corners\":[%s]}%n", scale, ox, oy, w, h, r, cs);
         }
     }
 
@@ -230,7 +239,12 @@ public class BrushTest {
     }
 
     // ------------------------------------------------------------------ scénarios
-    static BrushParams base(double size) { BrushParams p = new BrushParams(); p.size = size; return p; }
+    /** Réglages des scénarios historiques : jointures rondes, sans pointes, comme avant le style Flash. */
+    static BrushParams base(double size) {
+        BrushParams p = new BrushParams();
+        p.size = size; p.pressure = false; p.smoothing = 0.5; p.miterLimit = 1; p.taper = 0;
+        return p;
+    }
 
     public static void main(String[] args) throws Exception {
         outDir = new File(args.length > 0 ? args[0] : "out");
@@ -364,7 +378,113 @@ public class BrushTest {
                 ImageIO.write(renderMask(r.stroke, z, ox, oy, W, H, 0.25), "png", new File(outDir, "zoom" + (int) z + "_view.png"));
             }
         }
+
+        // 10. Style Flash : pointes de coins (miter), biseau au-delà de la limite, pointes effilées
+        {
+            double[][] v = {{50, 50}, {450, 50}, {450, 300}, {150, 300}, {150, 150}};
+            Truth tr = polyline(v);
+            Input in = sample(tr, 1200, 120, 0.3, null);
+            BrushParams p = base(12); p.miterLimit = 6; p.smoothing = 0.41;
+            Run r = run(in, p, 1);
+            metrics("flash_angles_droits miter=6 (3 coins attendus)", in, r, tr, 1);
+            reportCornerDist(r, v);
+            reportMiterTips(r, v, 6, 6.0);
+            visual("flash_angles_droits", r.stroke, in, 520, 360, 1.5);
+            dumpRaster("flashcoins", r.stroke, 2.0, 0, 0, 1040, 720, 6);
+        }
+        {
+            double[][] v = {{40, 60}, {560, 120}, {60, 200}, {560, 280}, {60, 360}, {560, 440}};
+            Truth tr = polyline(v);
+            Input in = sample(tr, 1500, 120, 0.3, null);
+            BrushParams p = base(12); p.miterLimit = 6; p.smoothing = 0.41;
+            Run r = run(in, p, 1);
+            metrics("flash_zigzag_aigu miter=6 (4 coins attendus, biseautés si > limite)", in, r, tr, 1);
+            reportCornerDist(r, v);
+            visual("flash_zigzag", r.stroke, in, 620, 500, 1.5);
+            dumpRaster("flashzig", r.stroke, 2.0, 0, 0, 1240, 1000, 6);
+        }
+        // Pointes : l'épaisseur doit tomber à ~0 aux deux bouts et rester pleine au milieu.
+        {
+            Truth tr = new Truth(u -> new double[]{40 + 500 * u, 120 + 40 * Math.sin(u * 6)}, 4000);
+            Input in = sample(tr, 600, 120, 0.0, null);
+            BrushParams p = base(10); p.taper = 0.35; p.miterLimit = 4;
+            Run r = run(in, p, 1);
+            double[] c = r.stroke.centerline(0.5);
+            int m = c.length / 3;
+            double rEnd0 = c[2], rEnd1 = c[3 * (m - 1) + 2], rMid = c[3 * (m / 2) + 2];
+            double len = 0; for (int i = 1; i < m; i++) len += Math.hypot(c[3 * i] - c[3 * i - 3], c[3 * i + 1] - c[3 * i - 2]);
+            double acc = 0, at90 = -1;
+            for (int i = 1; i < m && at90 < 0; i++) { acc += Math.hypot(c[3 * i] - c[3 * i - 3], c[3 * i + 1] - c[3 * i - 2]); if (c[3 * i + 2] >= 0.9 * 5) at90 = acc; }
+            log(String.format("[pointes taper=0.35 size=10] rayon départ=%.2f arrivée=%.2f milieu=%.2f (plein=5.00) | longueur trait=%.0f | rayon à 90%% atteint à %.1f de l'origine (pointe nominale %.1f)",
+                    rEnd0, rEnd1, rMid, len, at90, p.taperLength()));
+            visual("flash_pointes", r.stroke, in, 580, 220, 2);
+        }
+        // Démo : tête + cheveux en pointes, tracés rapides façon croquis, réglages par défaut
+        {
+            List<BrushStroke> list = new ArrayList<>();
+            BrushParams p = new BrushParams();   // défauts : Smoothing 41, miter 4, pointes 35 %, pression
+            p.size = 6;
+            double[][][] shapes = {
+                // contour de tête avec angles
+                {{60, 210}, {70, 120}, {120, 60}, {200, 40}, {270, 70}, {300, 130}, {290, 200}},
+                // cheveux en pointes
+                {{80, 200}, {40, 170}, {90, 160}, {55, 120}, {110, 125}, {85, 80}, {140, 100}},
+                // œil/sourcil
+                {{150, 150}, {200, 140}, {245, 150}},
+                {{165, 165}, {200, 172}, {235, 160}},
+                // pointes de cheveux supérieures
+                {{210, 60}, {250, 20}, {245, 70}, {290, 50}},
+                // griffonnage rapide (zigzag serré)
+                {{120, 250}, {150, 290}, {170, 240}, {200, 295}, {225, 245}, {255, 290}},
+                // bouche : courbe douce
+                {{150, 200}, {190, 215}, {230, 205}},
+            };
+            Random q = new Random(5);
+            for (double[][] v : shapes) {
+                Truth tr = polyline(v);
+                double sp = 700 + q.nextInt(500);
+                Input in = sample(tr, sp, 120, 0.25, sArg -> 0.55 + 0.4 * Math.sin(sArg / 40.0));
+                list.add(run(in, p, 1).stroke);
+            }
+            int W = 340, H = 320; double sc = 3;
+            BufferedImage img = new BufferedImage((int) (W * sc), (int) (H * sc), BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = img.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(Color.WHITE); g.fillRect(0, 0, img.getWidth(), img.getHeight());
+            g.setColor(Color.BLACK);
+            for (BrushStroke st : list) g.fill(path(st.outline(sc, 0.1), sc, 0, 0));
+            g.dispose();
+            ImageIO.write(img, "png", new File(outDir, "flash_demo.png"));
+            log("[flash_demo] " + list.size() + " tracés, cubiques par tracé : " + cubicCounts(list));
+        }
         report.close();
+    }
+
+    static String cubicCounts(List<BrushStroke> l) {
+        StringBuilder sb = new StringBuilder();
+        for (BrushStroke s : l) sb.append(s.segs.size()).append(' ');
+        return sb.toString().trim();
+    }
+
+    /** Pointe attendue d'un coin à angle droit (ou autre) : sommet + côté extérieur · r · (n0+n1)/(1+t0·t1). */
+    static void reportMiterTips(Run r, double[][] v, double radius, double limit) {
+        double[][] polys = r.stroke.outline(1, 0.05);
+        StringBuilder sb = new StringBuilder("    pointe de coin : écart entre pointe théorique et sommet le plus proche du contour (px) :");
+        for (int k = 1; k < v.length - 1; k++) {
+            double t0x = v[k][0] - v[k - 1][0], t0y = v[k][1] - v[k - 1][1], l0 = Math.hypot(t0x, t0y);
+            double t1x = v[k + 1][0] - v[k][0], t1y = v[k + 1][1] - v[k][1], l1 = Math.hypot(t1x, t1y);
+            t0x /= l0; t0y /= l0; t1x /= l1; t1y /= l1;
+            double cross = t0x * t1y - t0y * t1x, dot = t0x * t1x + t0y * t1y;
+            double ratio = 1.0 / Math.sqrt(Math.max(1e-9, (1 + dot) / 2));
+            if (ratio > limit) { sb.append(" (biseau)"); continue; }
+            double side = cross > 0 ? -1 : 1, kk = side * radius / (1 + dot);
+            double ex = v[k][0] + (-t0y - t1y) * kk, ey = v[k][1] + (t0x + t1x) * kk;
+            double best = 1e18;
+            for (double[] poly : polys) for (int i = 0; i < poly.length / 2; i++)
+                best = Math.min(best, Math.hypot(poly[2 * i] - ex, poly[2 * i + 1] - ey));
+            sb.append(String.format(" %.2f", best));
+        }
+        log(sb.toString());
     }
 
     static Truth polyline(double[][] v) {

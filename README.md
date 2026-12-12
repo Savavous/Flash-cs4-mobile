@@ -84,3 +84,23 @@ rouge = points saisis, vert = jonctions de cubiques).
 Construire le projet Android (module `app` Kotlin + Compose, vue de dessin personnalisée branchée sur
 `BrushEngine`, calque d'aperçu incrémental, `MotionEvent` historiques + pression/stylet) — à compiler
 sur une machine disposant du SDK Android, ou ici si l'accès aux dépôts Gradle/SDK est autorisé.
+
+---
+
+## Mise à jour — style « Flash CS4 » du pinceau
+
+Constat : le premier jet était un pinceau rond lissé partout. Les tracés Flash CS4 (capture de référence) ont :
+des segments quasi droits entre des coins vifs **en pointe**, des courbes douces seulement où le geste est doux,
+et des extrémités effilées. Changements :
+
+- **Coins vifs (miter)** : détection de coins plus sensible (seuil lié au Smoothing), jointure en pointe
+  jusqu'à une limite (`miterLimit`, 6 par défaut), biseau au-delà.
+- **Position des coins corrigée** : le filtre arrondit les coins ; le sommet est recalculé à l'intersection des
+  deux droites ajustées de part et d'autre. Écart au vrai sommet : 3–8 px → 0,1–0,6 px (tests synthétiques).
+- **Smoothing 0–100** (défaut 41, comme la capture) : plus bas = plus fidèle, plus haut = plus simplifié.
+- **Pointes** aux deux extrémités (curseur, 0 = extrémités rondes pleines). Au départ elles sont visibles en direct ;
+  la pointe finale et les coins vifs apparaissent au relevé, comme Flash qui remplace le trait brut à la fin.
+
+Limites : les épingles à cheveux presque parallèles (angle < ~12° entre les deux droites) ne peuvent pas être
+repositionnées avec précision. Les courbes très rapides échantillonnées à 60 Hz produisent de faux coins.
+Rien de tout cela ne remplace un essai sur appareil pour ajuster le ressenti.

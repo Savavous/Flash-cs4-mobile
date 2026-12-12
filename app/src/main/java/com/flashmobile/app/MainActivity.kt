@@ -41,9 +41,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         drawing = DrawingView(this)
-        drawing.params.size = 8.0
-        drawing.params.smoothing = 0.5
-        drawing.params.pressure = false
+        // Valeurs par défaut du style Flash : voir BrushParams (Smoothing 41, coins vifs, pointes, pression).
 
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
@@ -74,11 +72,14 @@ class MainActivity : Activity() {
             setBackgroundColor(panelColor)
             setPadding(dp(64), dp(6), dp(10), dp(6))
         }
-        panel.addView(sliderRow("Taille", 1, 100, 8) { v, label ->
+        panel.addView(sliderRow("Taille", 1, 100, drawing.params.size.toInt()) { v, label ->
             drawing.params.size = v.toDouble(); label.text = "$v"
         })
-        panel.addView(sliderRow("Lissage", 0, 100, 50) { v, label ->
+        panel.addView(sliderRow("Smoothing", 0, 100, (drawing.params.smoothing * 100).toInt()) { v, label ->
             drawing.params.smoothing = v / 100.0; label.text = "$v"
+        })
+        panel.addView(sliderRow("Pointes", 0, 100, (drawing.params.taper * 100).toInt()) { v, label ->
+            drawing.params.taper = v / 100.0; label.text = "$v"
         })
         panel.addView(colorAndPressureRow())
         root.addView(panel, FrameLayout.LayoutParams(
@@ -190,12 +191,21 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val pressure = CheckBox(this).apply {
-            text = "Pression stylet"
+            text = "Pression"
             setTextColor(Color.WHITE)
             textSize = 13f
+            isChecked = drawing.params.pressure
             setOnCheckedChangeListener { _, checked -> drawing.params.pressure = checked }
         }
+        val corners = CheckBox(this).apply {
+            text = "Coins vifs"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            isChecked = drawing.params.miterLimit > 1.0
+            setOnCheckedChangeListener { _, checked -> drawing.params.miterLimit = if (checked) 6.0 else 1.0 }
+        }
         row.addView(scroll)
+        row.addView(corners)
         row.addView(pressure)
         return row
     }

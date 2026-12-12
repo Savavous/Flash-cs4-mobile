@@ -11,6 +11,7 @@ public final class BezierFitter {
     private final double[] px, py, pr;
     private final List<Cubic> out;
     private final double err;
+    private double rScale = 1;
 
     private BezierFitter(double[] px, double[] py, double[] pr, double err, List<Cubic> out) {
         this.px = px; this.py = py; this.pr = pr; this.err = err; this.out = out;
@@ -24,6 +25,11 @@ public final class BezierFitter {
                            double err, List<Cubic> out) {
         if (last <= first) return;
         BezierFitter f = new BezierFitter(px, py, pr, err, out);
+        // Erreur d'épaisseur relative au rayon : sans cela, une pointe fine passerait sous la tolérance
+        // géométrique et s'étalerait sur tout le segment au lieu de rester courte.
+        double rmax = 0;
+        for (int i = first; i <= last; i++) rmax = Math.max(rmax, pr[i]);
+        f.rScale = Math.max(1.0, err / Math.max(0.02, 0.08 * rmax));
         double[] t1 = f.leftTangent(first, last);
         double[] t2 = f.rightTangent(first, last);
         f.fitCubic(first, last, t1, t2);
@@ -174,7 +180,7 @@ public final class BezierFitter {
         for (int i = first + 1; i < last; i++) {
             double t = u[i - first];
             double dg = Math.hypot(bx(b, t) - px[i], by(b, t) - py[i]);
-            double dr = Math.abs(r0 + (r3 - r0) * t - pr[i]);
+            double dr = Math.abs(r0 + (r3 - r0) * t - pr[i]) * rScale;
             double e = Math.max(dg, dr);
             if (e >= worst) { worst = e; sp = i; }
         }

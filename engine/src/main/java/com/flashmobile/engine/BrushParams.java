@@ -3,16 +3,18 @@ package com.flashmobile.engine;
 /** Réglages du Brush Tool. Toutes les longueurs sont en unités de scène (stage units). */
 public final class BrushParams {
     /** Diamètre du pinceau en unités de scène. */
-    public double size = 8;
-    /** Pression active ? Sinon épaisseur strictement constante. */
-    public boolean pressure = false;
+    public double size = 5;
+    /** Pression active ? Sinon épaisseur strictement constante (hors pointes). */
+    public boolean pressure = true;
     /** Rapport d'épaisseur à pression 0 (1 = pas d'effet). */
     public double minPressureRatio = 0.15;
     public double pressureGamma = 1.0;
-    /** 0 = fidèle au geste, 1 = très lissé (équivalent du réglage Smooth de Flash). */
-    public double smoothing = 0.5;
-    /** Angle de rotation (degrés) au-delà duquel un point est traité comme un coin franc. */
-    public double cornerAngleDeg = 70;
+    /** 0..1 (0..100 dans l'interface, comme « Smoothing » de Flash). Bas = anguleux et fidèle, haut = simplifié. */
+    public double smoothing = 0.41;
+    /** Limite de pointe des coins (rapport longueur de pointe / demi-épaisseur). <= 1 : jointures rondes. */
+    public double miterLimit = 6.0;
+    /** 0..1 : longueur des pointes effilées aux deux extrémités (0 = extrémités rondes pleines). */
+    public double taper = 0.35;
     public int color = 0xFF000000;
 
     // Filtre 1€ (en pixels écran, secondes).
@@ -22,7 +24,17 @@ public final class BrushParams {
 
     /** Tolérance d'ajustement des courbes, en pixels écran. */
     public double fitTolerancePx() {
-        return 0.1 + 2.4 * smoothing * smoothing;
+        return 0.15 + 5.0 * smoothing * smoothing;
+    }
+
+    /** Angle de rotation (degrés) à partir duquel un point est un coin franc : plus de lissage, moins de coins. */
+    public double cornerThresholdDeg() {
+        return 30 + 40 * smoothing;
+    }
+
+    /** Longueur d'une pointe, en unités de scène (0 = pas de pointe). */
+    public double taperLength() {
+        return taper <= 0.01 ? 0 : taper * 6.0 * size;
     }
 
     /** Rayon pour une pression donnée [0..1]. */
@@ -36,7 +48,7 @@ public final class BrushParams {
         BrushParams b = new BrushParams();
         b.size = size; b.pressure = pressure; b.minPressureRatio = minPressureRatio;
         b.pressureGamma = pressureGamma; b.smoothing = smoothing;
-        b.cornerAngleDeg = cornerAngleDeg; b.color = color;
+        b.miterLimit = miterLimit; b.taper = taper; b.color = color;
         b.minCutoff = minCutoff; b.beta = beta; b.dCutoff = dCutoff;
         return b;
     }
