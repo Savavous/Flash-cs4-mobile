@@ -29,8 +29,9 @@ public final class BrushEngine {
     private double lastP = 1, lastT;
     private boolean pFirst = true;
     private double cumLen;
+    private double lastRawX, lastRawY;
 
-    /** x, y, rayon (avec pointe de départ), rayon de base. */
+    /** x, y, rayon (avec pointe de départ), rayon de base, x brut, y brut. */
     private final List<double[]> pts = new ArrayList<>();
 
     /** @param viewScale pixels écran par unité de scène au moment du tracé */
@@ -48,6 +49,7 @@ public final class BrushEngine {
 
     /** Ajoute un échantillon brut (coordonnées de scène, temps en secondes) et renvoie l'aperçu. */
     public Live add(double x, double y, double pressure, double tSec) {
+        lastRawX = x; lastRawY = y;
         filter.filter(x * viewScale, y * viewScale, tSec);
         double fx = filter.x() / viewScale, fy = filter.y() / viewScale;
         // Pression lissée (passe-bas simple) pour éviter les à-coups d'épaisseur.
@@ -76,7 +78,7 @@ public final class BrushEngine {
             cumLen += d;
         }
         double r = baseR * ramp(cumLen, taperLen);
-        pts.add(new double[]{fx, fy, r, baseR});
+        pts.add(new double[]{fx, fy, r, baseR, x, y});
         int n = pts.size();
         if (n == 1) {
             live.committed = new double[]{fx, fy, r};
@@ -112,27 +114,203 @@ public final class BrushEngine {
 
     /** Termine le geste et renvoie le tracé vectoriel (null si aucun point). */
     public BrushStroke end() {
-        int n = pts.size();
+        int n0 = pts.size();
         List<Cubic> segs = new ArrayList<>();
-        if (n == 0) return null;
-        if (n == 1) {                       // simple pression : un point plein, sans pointe
+        if (n0 == 0) return null;
+        if (n0 == 1) {                      // simple pression : un point plein, sans pointe
             double[] p = pts.get(0);
             segs.add(new Cubic(p[0], p[1], p[0], p[1], p[0], p[1], p[0], p[1], p[3], p[3]));
             return new BrushStroke(segs, params.color, params.size, params.miterLimit);
         }
-        double[] px = new double[n], py = new double[n], pr = new double[n];
-        for (int i = 0; i < n; i++) { px[i] = pts.get(i)[0]; py[i] = pts.get(i)[1]; pr[i] = pts.get(i)[2]; }
+        double[] ax = new double[n0], ay = new double[n0], ar = new double[n0], rx = new double[n0], ry = new double[n0];
+        for (int i = 0; i < n0; i++) {
+            double[] q = pts.get(i);
+            ax[i] = q[0]; ay[i] = q[1]; ar[i] = q[2]; rx[i] = q[4]; ry[i] = q[5];
+        }
+        int[] keep = hookRange(rx, ry, viewScale);          // détecté sur les points bruts : le filtre arrondit les crochets
+        int n = keep[1] - keep[0] + 1;
+        double[] px = java.util.Arrays.copyOfRange(ax, keep[0], keep[1] + 1);
+        double[] py = java.util.Arrays.copyOfRange(ay, keep[0], keep[1] + 1);
+        double[] pr = java.util.Arrays.copyOfRange(ar, keep[0], keep[1] + 1);
+        // Le filtre retarde la fin de quelques pixels : le trait doit s'arrêter là où le doigt s'est levé.
+        px[0] = rx[keep[0]]; py[0] = ry[keep[0]];
+        if (keep[1] == n0 - 1) {
+            double dEnd = Math.hypot(lastRawX - px[n - 1], lastRawY - py[n - 1]);
+            if (dEnd > 0.5 / viewScale) {
+                px = java.util.Arrays.copyOf(px, n + 1); py = java.util.Arrays.copyOf(py, n + 1); pr = java.util.Arrays.copyOf(pr, n + 1);
+                px[n] = lastRawX; py[n] = lastRawY; pr[n] = pr[n - 1];
+                n++;
+            }
+        } else {
+            px[n - 1] = rx[keep[1]]; py[n - 1] = ry[keep[1]];
+        }
+
+        if (params.straighten) return straightStroke(px, py, pr);
+
         applyEndTaper(px, py, pr);
         double tol = params.fitTolerancePx() / viewScale;
-
         List<Integer> corners = detectCorners(px, py, params, viewScale);
         double[][] q = refineCorners(px, py, pr, corners, params, viewScale);   // {x[], y[], r[], cornerIdx[]}
+        q = smoothBetweenCorners(q[0], q[1], q[2], q[3], params, viewScale);
         double[] qx = q[0], qy = q[1], qr = q[2];
-        int a = 0;
-        for (double ci : q[3]) { int c = (int) ci; fitRange(qx, qy, qr, a, c, tol, segs); a = c; }
-        fitRange(qx, qy, qr, a, qx.length - 1, tol, segs);
+        int a0 = 0;
+        for (double ci : q[3]) { int c = (int) ci; fitRange(qx, qy, qr, a0, c, tol, segs); a0 = c; }
+        fitRange(qx, qy, qr, a0, qx.length - 1, tol, segs);
+        if (segs.isEmpty() && n >= 2) {     // dégénéré : au moins un segment
+            segs.add(new Cubic(qx[0], qy[0], qx[0], qy[0], qx[qx.length - 1], qy[qy.length - 1],
+                    qx[qx.length - 1], qy[qy.length - 1], qr[0], qr[qr.length - 1]));
+        }
         return new BrushStroke(segs, params.color, params.size, params.miterLimit);
     }
+
+    /** Crayon « Straighten » : polyligne simplifiée, un coin à chaque sommet. */
+    private BrushStroke straightStroke(double[] px, double[] py, double[] pr) {
+        int n = px.length;
+        double tol = (0.8 + 9.0 * params.smoothing) / viewScale;
+        boolean[] keep = new boolean[n];
+        keep[0] = keep[n - 1] = true;
+        int[] stack = new int[64];
+        int sp = 0;
+        stack[sp++] = 0; stack[sp++] = n - 1;
+        while (sp > 0) {
+            int hi = stack[--sp], lo = stack[--sp];
+            double dx = px[hi] - px[lo], dy = py[hi] - py[lo], len = Math.hypot(dx, dy);
+            double worst = -1; int wi = -1;
+            for (int i = lo + 1; i < hi; i++) {
+                double d = len < 1e-12 ? Math.hypot(px[i] - px[lo], py[i] - py[lo])
+                        : Math.abs(dx * (py[lo] - py[i]) - (px[lo] - px[i]) * dy) / len;
+                if (d > worst) { worst = d; wi = i; }
+            }
+            if (worst > tol && wi > 0) {
+                keep[wi] = true;
+                if (sp + 4 > stack.length) stack = java.util.Arrays.copyOf(stack, stack.length * 2);
+                stack[sp++] = lo; stack[sp++] = wi;
+                stack[sp++] = wi; stack[sp++] = hi;
+            }
+        }
+        List<Cubic> segs = new ArrayList<>();
+        int prev = 0;
+        for (int i = 1; i < n; i++) {
+            if (!keep[i]) continue;
+            double x0 = px[prev], y0 = py[prev], x1 = px[i], y1 = py[i];
+            segs.add(new Cubic(x0, y0, x0 + (x1 - x0) / 3, y0 + (y1 - y0) / 3,
+                    x0 + 2 * (x1 - x0) / 3, y0 + 2 * (y1 - y0) / 3, x1, y1, pr[prev], pr[i]));
+            prev = i;
+        }
+        return new BrushStroke(segs, params.color, params.size, params.miterLimit);
+    }
+
+    /**
+     * Retire les crochets de début et de fin : le doigt qui se pose ou se relève dessine un petit retour
+     * (~6 px) à angle vif qui n'a jamais été voulu. Renvoie {premier, dernier} indices à conserver.
+     */
+    static int[] hookRange(double[] px, double[] py, double viewScale) {
+        int n = px.length;
+        int s = 0, e = n - 1;
+        if (n < 8) return new int[]{s, e};
+        double[] cum = cumulative(px, py);
+        double H = 6.0 / viewScale;
+        double Ht = 0.5 * H;                 // longueur de queue mesurée : un crochet de doigt fait ~3 à 6 px
+        if (cum[n - 1] > 6 * H) {
+            int j = n - 1;
+            while (j > 0 && cum[n - 1] - cum[j] < Ht) j--;
+            int k = j;
+            while (k > 0 && cum[j] - cum[k] < 2 * H) k--;
+            if (j > k && cum[j] - cum[k] >= 1.5 * H && cum[n - 1] - cum[j] >= 0.6 * Ht
+                    && turn(px[j] - px[k], py[j] - py[k], px[n - 1] - px[j], py[n - 1] - py[j]) > Math.toRadians(55)) {
+                int jf = n - 1;                      // coupe à H du bout : retire le crochet entier
+                while (jf > 0 && cum[n - 1] - cum[jf] < H) jf--;
+                e = jf;
+            }
+            int j2 = 0;
+            while (j2 < n - 1 && cum[j2] < Ht) j2++;
+            int k2 = j2;
+            while (k2 < n - 1 && cum[k2] - cum[j2] < 2 * H) k2++;
+            if (k2 > j2 && cum[k2] - cum[j2] >= 1.5 * H && cum[j2] >= 0.6 * Ht
+                    && turn(px[j2] - px[0], py[j2] - py[0], px[k2] - px[j2], py[k2] - py[j2]) > Math.toRadians(55)) {
+                int jf = 0;
+                while (jf < n - 1 && cum[jf] < H) jf++;
+                s = jf;
+            }
+        }
+        if (e - s < 2) { s = 0; e = n - 1; }
+        return new int[]{s, e};
+    }
+
+    private static double turn(double ux, double uy, double vx, double vy) {
+        double lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+        if (lu < 1e-12 || lv < 1e-12) return 0;
+        return Math.acos(Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (lu * lv))));
+    }
+
+    /**
+     * Lissage du geste entre les coins : rééchantillonnage régulier puis filtre binomial [1 2 1]/4 itéré
+     * (≈ gaussienne d'écart-type σ pixels). Les coins et les extrémités sont fixes, donc les pointes restent
+     * nettes ; c'est ce lissage, plus que la tolérance d'ajustement, qui fait « sentir » le Smoothing.
+     */
+    static double[][] smoothBetweenCorners(double[] px, double[] py, double[] pr, double[] ci,
+                                           BrushParams prm, double viewScale) {
+        double sigma = prm.smoothSigmaPx();
+        double hPx = 1.5;
+        int iters = (int) Math.min(80, Math.round(2 * sigma * sigma / (hPx * hPx)));
+        if (sigma < 0.3 || iters < 1) return new double[][]{px, py, pr, ci};
+        double h = hPx / viewScale;
+        int n = px.length;
+        double[] cum = cumulative(px, py);
+        int[] fixed = new int[ci.length + 2];
+        fixed[0] = 0;
+        for (int k = 0; k < ci.length; k++) fixed[k + 1] = (int) ci[k];
+        fixed[fixed.length - 1] = n - 1;
+        BrushStroke.DList out = new BrushStroke.DList();
+        double[] orad = new double[Math.max(16, n + 16)];
+        int cnt = 0;
+        double[] newCorner = new double[ci.length];
+        for (int f = 0; f + 1 < fixed.length; f++) {
+            int a = fixed[f], b = fixed[f + 1];
+            if (b <= a) continue;
+            double len = cum[b] - cum[a];
+            int m = (int) Math.round(len / h) + 1;
+            double[] rx, ry, rr;
+            if (m < 5) {                      // trop court pour être rééchantillonné : copie telle quelle
+                m = b - a + 1;
+                rx = new double[m]; ry = new double[m]; rr = new double[m];
+                for (int i = 0; i < m; i++) { rx[i] = px[a + i]; ry[i] = py[a + i]; rr[i] = pr[a + i]; }
+            } else {
+                rx = new double[m]; ry = new double[m]; rr = new double[m];
+                int seg = a;
+                for (int j = 0; j < m; j++) {
+                    double target = cum[a] + len * j / (m - 1);
+                    while (seg < b - 1 && cum[seg + 1] < target) seg++;
+                    double sl = cum[seg + 1] - cum[seg];
+                    double t = sl < 1e-12 ? 0 : Math.min(1, Math.max(0, (target - cum[seg]) / sl));
+                    rx[j] = px[seg] + (px[seg + 1] - px[seg]) * t;
+                    ry[j] = py[seg] + (py[seg + 1] - py[seg]) * t;
+                    rr[j] = pr[seg] + (pr[seg + 1] - pr[seg]) * t;
+                }
+                binomial(rx, iters); binomial(ry, iters); binomial(rr, iters);
+            }
+            for (int j = (f == 0 ? 0 : 1); j < m; j++) {
+                out.add(rx[j], ry[j]);
+                if (cnt >= orad.length) orad = java.util.Arrays.copyOf(orad, orad.length * 2);
+                orad[cnt++] = rr[j];
+            }
+            if (f < ci.length) newCorner[f] = cnt - 1;
+        }
+        return new double[][]{xs(out), ys(out), java.util.Arrays.copyOf(orad, cnt), newCorner};
+    }
+
+    private static void binomial(double[] v, int iters) {
+        int m = v.length;
+        double[] t = new double[m];
+        for (int it = 0; it < iters; it++) {
+            t[0] = v[0]; t[m - 1] = v[m - 1];
+            for (int i = 1; i < m - 1; i++) t[i] = 0.25 * v[i - 1] + 0.5 * v[i] + 0.25 * v[i + 1];
+            System.arraycopy(t, 0, v, 0, m);
+        }
+    }
+
+    private static double[] xs(BrushStroke.DList d) { double[] o = new double[d.size()]; for (int i = 0; i < o.length; i++) o[i] = d.x(i); return o; }
+    private static double[] ys(BrushStroke.DList d) { double[] o = new double[d.size()]; for (int i = 0; i < o.length; i++) o[i] = d.y(i); return o; }
 
     private void applyEndTaper(double[] px, double[] py, double[] pr) {
         double len = params.taperLength();
@@ -174,15 +352,18 @@ public final class BrushEngine {
         List<Integer> res = new ArrayList<>();
         if (n < 5) return res;
         double[] cum = cumulative(px, py);
-        double L = cornerScale(prm, viewScale);
+        double spacing = cum[n - 1] / (n - 1);
+        // Échelle courte : au moins 2 échantillons, sinon un coin arrondi par le filtre et étalé sur 2-3 points
+        // ne montre que 45° à chacun et passe sous le seuil.
+        double L = Math.max(cornerScale(prm, viewScale), 2.0 * spacing);
         double thr = Math.toRadians(prm.cornerThresholdDeg());
         double[] ang = new double[n];
         for (int k = 1; k < n - 1; k++) {
             double full = angleAt(px, py, cum, k, L);
             if (full <= thr) continue;
-            // Un vrai coin tourne autant à mi-distance ; une courbe serrée mais lisse tourne deux fois moins.
-            double half = angleAt(px, py, cum, k, L * 0.5);
-            if (half >= 0.75 * full) ang[k] = full;
+            // Un coin concentre son virage (angle à 3L ≈ angle à L) ; une courbe l'étale (≈ 3 fois plus à 3L).
+            double wide = angleAt(px, py, cum, k, 3 * L);
+            if (wide == 0 || full >= 0.7 * wide) ang[k] = full;
         }
         int i = 1;
         while (i < n - 1) {

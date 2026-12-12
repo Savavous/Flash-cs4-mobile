@@ -24,6 +24,27 @@ public final class BrushStroke {
         return c.x0 == c.x3 && c.y0 == c.y3 && c.x1 == c.x0 && c.y1 == c.y0 && c.x2 == c.x0 && c.y2 == c.y0;
     }
 
+    public BrushStroke withColor(int argb) { return new BrushStroke(segs, argb, size, miterLimit); }
+
+    public BrushStroke withSegs(List<Cubic> s) { return new BrushStroke(s, color, size, miterLimit); }
+
+    public BrushStroke translated(double dx, double dy) {
+        List<Cubic> o = new ArrayList<>(segs.size());
+        for (Cubic c : segs) o.add(c.translated(dx, dy));
+        return new BrushStroke(o, color, size, miterLimit);
+    }
+
+    /** {minX, minY, maxX, maxY} de la ligne centrale (poignées incluses) élargie du rayon maximal. */
+    public double[] bounds() {
+        double a = 1e300, b = 1e300, c = -1e300, d = -1e300, r = 0;
+        for (Cubic q : segs) {
+            double[] xs = {q.x0, q.x1, q.x2, q.x3}, ys = {q.y0, q.y1, q.y2, q.y3};
+            for (int i = 0; i < 4; i++) { a = Math.min(a, xs[i]); c = Math.max(c, xs[i]); b = Math.min(b, ys[i]); d = Math.max(d, ys[i]); }
+            r = Math.max(r, Math.max(q.r0, q.r3));
+        }
+        return new double[]{a - r, b - r, c + r, d + r};
+    }
+
     // ---------------------------------------------------------------- aplatissement
 
     private static final class Sample {

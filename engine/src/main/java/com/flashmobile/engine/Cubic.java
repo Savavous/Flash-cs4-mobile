@@ -43,4 +43,35 @@ public final class Cubic {
         }
         out[0] = dx / l; out[1] = dy / l;
     }
+
+    public Cubic translated(double dx, double dy) {
+        return new Cubic(x0 + dx, y0 + dy, x1 + dx, y1 + dy, x2 + dx, y2 + dy, x3 + dx, y3 + dy, r0, r3);
+    }
+
+    /** Sépare en t (de Casteljau) ; le rayon est linéaire, donc exact des deux côtés. */
+    public Cubic[] split(double t) {
+        double x01 = x0 + (x1 - x0) * t, y01 = y0 + (y1 - y0) * t;
+        double x12 = x1 + (x2 - x1) * t, y12 = y1 + (y2 - y1) * t;
+        double x23 = x2 + (x3 - x2) * t, y23 = y2 + (y3 - y2) * t;
+        double xa = x01 + (x12 - x01) * t, ya = y01 + (y12 - y01) * t;
+        double xb = x12 + (x23 - x12) * t, yb = y12 + (y23 - y12) * t;
+        double xm = xa + (xb - xa) * t, ym = ya + (yb - ya) * t;
+        double rm = r(t);
+        return new Cubic[]{
+            new Cubic(x0, y0, x01, y01, xa, ya, xm, ym, r0, rm),
+            new Cubic(xm, ym, xb, yb, x23, y23, x3, y3, rm, r3)};
+    }
+
+    /** Portion [t0, t1] de la courbe. */
+    public Cubic sub(double t0, double t1) {
+        if (t0 <= 0 && t1 >= 1) return this;
+        Cubic c = this;
+        double b = t1;
+        if (t0 > 0) { c = split(t0)[1]; b = (t1 - t0) / (1 - t0); }
+        return b >= 1 ? c : c.split(b)[0];
+    }
+
+    public double controlLength() {
+        return Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2);
+    }
 }

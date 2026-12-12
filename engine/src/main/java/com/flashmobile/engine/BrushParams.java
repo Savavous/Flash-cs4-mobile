@@ -12,9 +12,11 @@ public final class BrushParams {
     /** 0..1 (0..100 dans l'interface, comme « Smoothing » de Flash). Bas = anguleux et fidèle, haut = simplifié. */
     public double smoothing = 0.41;
     /** Limite de pointe des coins (rapport longueur de pointe / demi-épaisseur). <= 1 : jointures rondes. */
-    public double miterLimit = 6.0;
+    public double miterLimit = 4.0;
     /** 0..1 : longueur des pointes effilées aux deux extrémités (0 = extrémités rondes pleines). */
     public double taper = 0.35;
+    /** Mode Crayon « Straighten » : segments droits (Ramer-Douglas-Peucker) au lieu de courbes. */
+    public boolean straighten = false;
     public int color = 0xFF000000;
 
     // Filtre 1€ (en pixels écran, secondes).
@@ -24,12 +26,17 @@ public final class BrushParams {
 
     /** Tolérance d'ajustement des courbes, en pixels écran. */
     public double fitTolerancePx() {
-        return 0.15 + 5.0 * smoothing * smoothing;
+        return 0.12 + 4.0 * smoothing * smoothing;
     }
 
     /** Angle de rotation (degrés) à partir duquel un point est un coin franc : plus de lissage, moins de coins. */
     public double cornerThresholdDeg() {
-        return 30 + 40 * smoothing;
+        return 40 + 45 * smoothing;
+    }
+
+    /** Écart-type (pixels écran) du lissage appliqué au geste entre les coins : 0 = aucun. */
+    public double smoothSigmaPx() {
+        return 8.0 * Math.pow(Math.max(0, smoothing), 1.3);
     }
 
     /** Longueur d'une pointe, en unités de scène (0 = pas de pointe). */
@@ -48,7 +55,7 @@ public final class BrushParams {
         BrushParams b = new BrushParams();
         b.size = size; b.pressure = pressure; b.minPressureRatio = minPressureRatio;
         b.pressureGamma = pressureGamma; b.smoothing = smoothing;
-        b.miterLimit = miterLimit; b.taper = taper; b.color = color;
+        b.miterLimit = miterLimit; b.taper = taper; b.straighten = straighten; b.color = color;
         b.minCutoff = minCutoff; b.beta = beta; b.dCutoff = dCutoff;
         return b;
     }
