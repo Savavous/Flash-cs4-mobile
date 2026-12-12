@@ -17,6 +17,8 @@ public final class BrushParams {
     public double taper = 0.35;
     /** Mode Crayon « Straighten » : segments droits (Ramer-Douglas-Peucker) au lieu de courbes. */
     public boolean straighten = false;
+    /** Pipeline Flash CS4 : Douglas-Peucker + spline quadratique par milieux (sinon : ajustement de Bézier cubiques). */
+    public boolean flashSpline = true;
     public int color = 0xFF000000;
 
     // Filtre 1€ (en pixels écran, secondes).
@@ -55,7 +57,7 @@ public final class BrushParams {
         BrushParams b = new BrushParams();
         b.size = size; b.pressure = pressure; b.minPressureRatio = minPressureRatio;
         b.pressureGamma = pressureGamma; b.smoothing = smoothing;
-        b.miterLimit = miterLimit; b.taper = taper; b.straighten = straighten; b.color = color;
+        b.miterLimit = miterLimit; b.taper = taper; b.straighten = straighten; b.flashSpline = flashSpline; b.color = color;
         b.minCutoff = minCutoff; b.beta = beta; b.dCutoff = dCutoff;
         return b;
     }

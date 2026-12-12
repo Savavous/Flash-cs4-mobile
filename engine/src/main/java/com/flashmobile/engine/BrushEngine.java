@@ -154,13 +154,68 @@ public final class BrushEngine {
         q = smoothBetweenCorners(q[0], q[1], q[2], q[3], params, viewScale);
         double[] qx = q[0], qy = q[1], qr = q[2];
         int a0 = 0;
-        for (double ci : q[3]) { int c = (int) ci; fitRange(qx, qy, qr, a0, c, tol, segs); a0 = c; }
-        fitRange(qx, qy, qr, a0, qx.length - 1, tol, segs);
+        for (double ci : q[3]) { int c = (int) ci; chain(qx, qy, qr, a0, c, tol, segs); a0 = c; }
+        chain(qx, qy, qr, a0, qx.length - 1, tol, segs);
         if (segs.isEmpty() && n >= 2) {     // dégénéré : au moins un segment
             segs.add(new Cubic(qx[0], qy[0], qx[0], qy[0], qx[qx.length - 1], qy[qy.length - 1],
                     qx[qx.length - 1], qy[qy.length - 1], qr[0], qr[qr.length - 1]));
         }
         return new BrushStroke(segs, params.color, params.size, params.miterLimit);
+    }
+
+    private void chain(double[] px, double[] py, double[] pr, int a, int b, double tol, List<Cubic> out) {
+        if (params.flashSpline) quadSpline(px, py, pr, a, b, tol, out);
+        else fitRange(px, py, pr, a, b, tol, out);
+    }
+
+    /**
+     * Étape 4 de l'algorithme Flash : Douglas-Peucker (tolérance tau) sur la sous-chaîne [a, b], puis spline
+     * quadratique « par milieux » : chaque sommet intermédiaire Q_k est point de contrôle, les ancres sont
+     * aux milieux des segments (continuité C1 garantie), les bouts de chaîne (coins) restent exacts.
+     * Chaque quadratique est écrite en cubique équivalente (élévation de degré exacte).
+     */
+    static void quadSpline(double[] px, double[] py, double[] pr, int a, int b, double tol, List<Cubic> out) {
+        if (b <= a) return;
+        boolean[] keep = new boolean[b - a + 1];
+        keep[0] = keep[b - a] = true;
+        int[] st = new int[64]; int sp = 0;
+        st[sp++] = a; st[sp++] = b;
+        while (sp > 0) {
+            int hi = st[--sp], lo = st[--sp];
+            double dx = px[hi] - px[lo], dy = py[hi] - py[lo], len = Math.hypot(dx, dy);
+            double worst = -1; int wi = -1;
+            for (int i = lo + 1; i < hi; i++) {
+                double d = len < 1e-12 ? Math.hypot(px[i] - px[lo], py[i] - py[lo])
+                        : Math.abs(dx * (py[lo] - py[i]) - (px[lo] - px[i]) * dy) / len;
+                if (d > worst) { worst = d; wi = i; }
+            }
+            if (worst > tol && wi > lo) {
+                keep[wi - a] = true;
+                if (sp + 4 > st.length) st = java.util.Arrays.copyOf(st, st.length * 2);
+                st[sp++] = lo; st[sp++] = wi; st[sp++] = wi; st[sp++] = hi;
+            }
+        }
+        int cnt = 0;
+        for (boolean k : keep) if (k) cnt++;
+        double[] qx = new double[cnt], qy = new double[cnt], qr = new double[cnt];
+        int m = 0;
+        for (int i = a; i <= b; i++) if (keep[i - a]) { qx[m] = px[i]; qy[m] = py[i]; qr[m] = pr[i]; m++; }
+        int p = cnt - 1;
+        if (p == 1) { line(qx[0], qy[0], qr[0], qx[1], qy[1], qr[1], out); return; }
+        double sx = qx[0], sy = qy[0], sr = qr[0];
+        for (int k = 1; k <= p - 1; k++) {
+            double ex, ey, er;
+            if (k == p - 1) { ex = qx[p]; ey = qy[p]; er = qr[p]; }
+            else { ex = (qx[k] + qx[k + 1]) / 2; ey = (qy[k] + qy[k + 1]) / 2; er = (qr[k] + qr[k + 1]) / 2; }
+            double cx = qx[k], cy = qy[k];
+            out.add(new Cubic(sx, sy, sx + 2.0 / 3 * (cx - sx), sy + 2.0 / 3 * (cy - sy),
+                    ex + 2.0 / 3 * (cx - ex), ey + 2.0 / 3 * (cy - ey), ex, ey, sr, er));
+            sx = ex; sy = ey; sr = er;
+        }
+    }
+
+    private static void line(double x0, double y0, double r0, double x1, double y1, double r1, List<Cubic> out) {
+        out.add(new Cubic(x0, y0, x0 + (x1 - x0) / 3, y0 + (y1 - y0) / 3, x0 + 2 * (x1 - x0) / 3, y0 + 2 * (y1 - y0) / 3, x1, y1, r0, r1));
     }
 
     /** Crayon « Straighten » : polyligne simplifiée, un coin à chaque sommet. */
