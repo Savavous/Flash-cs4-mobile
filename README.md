@@ -104,3 +104,15 @@ et des extrémités effilées. Changements :
 Limites : les épingles à cheveux presque parallèles (angle < ~12° entre les deux droites) ne peuvent pas être
 repositionnées avec précision. Les courbes très rapides échantillonnées à 60 Hz produisent de faux coins.
 Rien de tout cela ne remplace un essai sur appareil pour ajuster le ressenti.
+
+## Mise à jour — 12 outils, pinceau plus lisse (état honnête)
+
+**Testé automatiquement (banc Java, CI) :** pinceau (lissage continu, crochets de fin/début supprimés, coins vifs, pointes),
+formes (aires rectangle/ovale), gomme vectorielle (coupe exacte au bord du disque), ancres/poignées, tests de touche, annuler/rétablir.
+
+**Compilé en CI mais NON testé sur appareil :** toute l'interface (barre d'outils, 12 outils, panneau de propriétés,
+sélecteur de couleurs), le ressenti du pinceau au doigt/stylet, la pression du stylet.
+
+**Limites connues :** le pot de peinture ne remplit qu'une forme fermée seule (pas une zone délimitée par plusieurs traits) ;
+l'aperçu en direct du pinceau est arrondi, les coins vifs apparaissent au relâchement ; pas encore de calques, ligne de temps,
+sauvegarde ni export (étapes suivantes).
