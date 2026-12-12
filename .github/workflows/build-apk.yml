@@ -1,0 +1,72 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  engine-tests:
+    name: Moteur de pinceau (tests géométriques)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy scipy pillow
+      - name: Compiler et exécuter le banc de test
+        run: |
+          cd engine
+          chmod +x run_tests.sh
+          ./run_tests.sh | tee ../engine-report.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-test-output
+          path: |
+            engine-report.txt
+            engine/out/*.png
+
+  apk:
+    name: Compiler l'APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Assembler l'APK debug
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Nommer l'APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk FlashCS4Mobile-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlashCS4Mobile-debug-apk
+          path: FlashCS4Mobile-debug.apk
+      - name: Déplacer l'étiquette dev-latest sur ce commit
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          git tag -f dev-latest
+          git push -f origin dev-latest
+      - name: Publier l'APK (téléchargeable depuis un téléphone)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dev-latest
+          name: APK de développement (dernière version)
+          prerelease: true
+          files: FlashCS4Mobile-debug.apk
+          body: |
+            Version de développement compilée automatiquement. Installer l'APK
+            (autoriser les sources inconnues si Android le demande).
