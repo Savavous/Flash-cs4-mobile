@@ -10,7 +10,7 @@ public final class BrushParams {
     public double minPressureRatio = 0.2;
     public double pressureGamma = 0.85;
     /** 0..1 (0..100 dans l'interface, comme « Smoothing » de Flash). Bas = anguleux et fidèle, haut = simplifié. */
-    public double smoothing = 0.41;
+    public double smoothing = 0.50;
     /** Limite de pointe des coins (rapport longueur de pointe / demi-épaisseur). <= 1 : jointures rondes. */
     public double miterLimit = 4.0;
     /** 0..1 : longueur des pointes effilées aux deux extrémités (0 = extrémités rondes pleines). */

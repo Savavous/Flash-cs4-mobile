@@ -26,10 +26,10 @@ enum class Tool(val label: String, val key: Char) {
     SELECTION("Sélection (V)", 'V'),
     SUBSELECTION("Sous-sélection (A)", 'A'),
     LINE("Ligne (N)", 'N'),
+    OVAL("Ovale (O)", 'O'),
+    RECT("Rectangle (R)", 'R'),
     PENCIL("Crayon (Y)", 'Y'),
     BRUSH("Pinceau (B)", 'B'),
-    RECT("Rectangle (R)", 'R'),
-    OVAL("Ovale (O)", 'O'),
     BUCKET("Pot de peinture (K)", 'K'),
     EYEDROPPER("Pipette (I)", 'I'),
     ERASER("Gomme (E)", 'E'),
@@ -241,6 +241,12 @@ class DrawingView(context: Context) : View(context) {
 
     /** Applique les couleurs courantes à l'objet sélectionné. */
     fun applyStrokeColorToSelected() = replaceSelected { it.withStroke(it.stroke.withColor(strokeColor)) }
+
+    /** « Lisser » de Flash : chaque appui adoucit davantage les portions entre coins. */
+    fun smoothSelected() = replaceSelected { it.withStroke(com.flashmobile.engine.Reshape.smooth(it.stroke)) }
+
+    /** « Redresser » de Flash : remplace les courbes par des segments droits. */
+    fun straightenSelected() = replaceSelected { it.withStroke(com.flashmobile.engine.Reshape.straighten(it.stroke, 2.5)) }
 
     fun applyFillToSelected() = replaceSelected { if (it.closed) it.withFill(fillColor) else it }
 

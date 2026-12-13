@@ -371,7 +371,7 @@ public final class BrushEngine {
         return new double[][]{xs(out), ys(out), java.util.Arrays.copyOf(orad, cnt), newCorner};
     }
 
-    private static void binomial(double[] v, int iters) {
+    static void binomial(double[] v, int iters) {
         int m = v.length;
         double[] t = new double[m];
         for (int it = 0; it < iters; it++) {

@@ -276,7 +276,10 @@ class MainActivity : Activity() {
                 panel.addView(buttonRow(
                     "Appliquer trait" to { drawing.applyStrokeColorToSelected() },
                     "Appliquer remplissage" to { drawing.applyFillToSelected() }))
-                panel.addView(hint("Touchez un objet pour le sélectionner, glissez pour le déplacer."))
+                panel.addView(buttonRow(
+                    "Lisser" to { drawing.smoothSelected() },
+                    "Redresser" to { drawing.straightenSelected() }))
+                panel.addView(hint("Touchez un objet pour le sélectionner, glissez pour le déplacer. Lisser / Redresser : plus d'appuis, effet plus fort."))
             }
             Tool.SUBSELECTION -> {
                 panel.addView(hint("Touchez un objet : ses points d'ancrage apparaissent. Touchez une ancre pour voir ses poignées, glissez l'ancre ou une poignée pour modifier la courbe."))

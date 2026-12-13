@@ -93,6 +93,29 @@ public class ModelTest {
                 Math.max(Math.hypot(sb.x(0.5) - cc.x(0.5), sb.y(0.5) - cc.y(0.5)), Math.hypot(sb.x(1) - cc.x(0.75), sb.y(1) - cc.y(0.75))));
         check(d < 1e-9 && Math.abs(sb.r(0.5) - cc.r(0.5)) < 1e-9, "Cubic.sub exacte (" + d + ")");
 
+        // Lisser / Redresser
+        java.util.Random rnd = new java.util.Random(3);
+        List<Cubic> nz = new ArrayList<>();
+        double[] nx = new double[81], ny = new double[81], nr = new double[81];
+        for (int i = 0; i <= 80; i++) { nx[i] = i * 2.5; ny[i] = 2.0 * (rnd.nextDouble() - 0.5) * 2; nr[i] = 2; }
+        BrushEngine.quadSpline(nx, ny, nr, 0, 80, 0.01, nz);   // courbe G1 bruitée, comme un tracé réel
+        BrushStroke noisy = new BrushStroke(nz, 0xFF000000, 4, 1);
+        BrushStroke sm = Reshape.smooth(noisy);
+        check(sm.segs.size() < noisy.segs.size(), "Lisser réduit les points (" + noisy.segs.size() + " -> " + sm.segs.size() + ")");
+        check(Math.abs(Anchors.anchor(sm, 0)[0]) < 1e-9 && Math.abs(Anchors.anchor(sm, Anchors.count(sm) - 1)[0] - 200) < 1e-9, "Lisser conserve les extrémités");
+        double[] cn = noisy.centerline(1.0), cs = sm.centerline(1.0);
+        double vn = 0, vs = 0;
+        for (int i = 0; i < cn.length / 3; i++) vn += cn[3 * i + 1] * cn[3 * i + 1];
+        for (int i = 0; i < cs.length / 3; i++) vs += cs[3 * i + 1] * cs[3 * i + 1];
+        vn /= cn.length / 3; vs /= cs.length / 3;
+        check(vs < 0.5 * vn, "Lisser réduit les ondulations (" + vn + " -> " + vs + ")");
+        BrushStroke rs = Reshape.smooth(Shapes.rect(0, 0, 100, 60, 4, 0xFF000000, 4));
+        int corners = 0;
+        for (int k = 1; k < rs.segs.size(); k++) if (Anchors.isCorner(rs, k)) corners++;
+        check(corners == 4, "Lisser conserve les 4 coins du rectangle (" + corners + ")");
+        BrushStroke ci = Reshape.straighten(Shapes.oval(0, 0, 200, 200, 4, 0xFF000000, 4), 3.0);
+        check(ci.segs.size() >= 6 && ci.segs.size() <= 24, "Redresser : le cercle devient un polygone (" + ci.segs.size() + " côtés)");
+
         // Annuler / rétablir
         Scene sc = new Scene(550, 400);
         List<Item> l = new ArrayList<>(sc.items());
