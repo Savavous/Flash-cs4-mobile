@@ -7,8 +7,8 @@ public final class BrushParams {
     /** Pression active ? Sinon épaisseur strictement constante (hors pointes). */
     public boolean pressure = true;
     /** Rapport d'épaisseur à pression 0 (1 = pas d'effet). */
-    public double minPressureRatio = 0.15;
-    public double pressureGamma = 1.0;
+    public double minPressureRatio = 0.2;
+    public double pressureGamma = 0.85;
     /** 0..1 (0..100 dans l'interface, comme « Smoothing » de Flash). Bas = anguleux et fidèle, haut = simplifié. */
     public double smoothing = 0.41;
     /** Limite de pointe des coins (rapport longueur de pointe / demi-épaisseur). <= 1 : jointures rondes. */
@@ -19,6 +19,8 @@ public final class BrushParams {
     public boolean straighten = false;
     /** Pipeline Flash CS4 : Douglas-Peucker + spline quadratique par milieux (sinon : ajustement de Bézier cubiques). */
     public boolean flashSpline = true;
+    /** Sans pression réelle : largeur dynamique selon la vitesse (flick rapide -> 0,65 du rayon). */
+    public boolean velocityWidth = true;
     public int color = 0xFF000000;
 
     // Filtre 1€ (en pixels écran, secondes).
@@ -57,7 +59,7 @@ public final class BrushParams {
         BrushParams b = new BrushParams();
         b.size = size; b.pressure = pressure; b.minPressureRatio = minPressureRatio;
         b.pressureGamma = pressureGamma; b.smoothing = smoothing;
-        b.miterLimit = miterLimit; b.taper = taper; b.straighten = straighten; b.flashSpline = flashSpline; b.color = color;
+        b.miterLimit = miterLimit; b.taper = taper; b.straighten = straighten; b.flashSpline = flashSpline; b.velocityWidth = velocityWidth; b.color = color;
         b.minCutoff = minCutoff; b.beta = beta; b.dCutoff = dCutoff;
         return b;
     }

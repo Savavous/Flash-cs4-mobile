@@ -83,13 +83,30 @@ public class FeelTest {
         return Math.sqrt(sum / n);
     }
 
+    /** Sans pression : la largeur suit la vitesse (rapide -> ~0,65 du rayon), lent -> rayon plein. */
+    static double midRadius(double speedPxPerS) {
+        BrushParams p = new BrushParams(); p.pressure = false; p.taper = 0; p.size = 10;
+        BrushEngine e = new BrushEngine(p, 1.0);
+        double dt = 1.0 / 120, step = speedPxPerS * dt, x = 10;
+        for (int i = 0; i < 240; i++) { e.add(x, 100, 1.0, i * dt); x += step; }
+        java.util.List<double[]> f = e.filtered();
+        return f.get(f.size() / 2)[3];
+    }
+
+    static void velocityTest() {
+        double slow = midRadius(150), fast = midRadius(3000);
+        check(Math.abs(slow - 5.0) < 0.05, "trait lent : rayon plein (" + slow + ")");
+        check(Math.abs(fast - 3.25) < 0.1, "flick rapide : rayon ~0,65 R (" + fast + ")");
+    }
+
     public static void main(String[] a) {
+        velocityTest();
         // 1. Crochets : ligne de 300 px avec un retour de 6 px à angle droit au bout, puis au début
         {
             double[][] line = poly(new double[][]{{50, 100}, {350, 100}});
             double[][] withEnd = poly(new double[][]{{50, 100}, {350, 100}, {350, 94}});
             double[][] withStart = poly(new double[][]{{50, 94}, {50, 100}, {350, 100}});
-            BrushParams p = new BrushParams(); p.pressure = false; p.taper = 0;
+            BrushParams p = new BrushParams(); p.pressure = false; p.velocityWidth = false; p.taper = 0;
             BrushStroke s1 = draw(withEnd, 400, 120, 0.3, p, 1);
             BrushStroke s2 = draw(withStart, 400, 120, 0.3, p, 1);
             Cubic last = s1.segs.get(s1.segs.size() - 1), first = s2.segs.get(0);
@@ -109,7 +126,7 @@ public class FeelTest {
             StringBuilder sb = new StringBuilder();
             double rmsAt41 = 0;
             for (double s : new double[]{0.0, 0.2, 0.41, 0.7, 1.0}) {
-                BrushParams p = new BrushParams(); p.pressure = false; p.taper = 0; p.smoothing = s;
+                BrushParams p = new BrushParams(); p.pressure = false; p.velocityWidth = false; p.taper = 0; p.smoothing = s;
                 double rough = 0, rms = 0;
                 int trials = 5;
                 for (int t = 0; t < trials; t++) { BrushStroke st = draw(truth, 250, 60, 0.8, p, 1); rough += roughness(st); rms += rmsVs(st, truth); }
@@ -129,7 +146,7 @@ public class FeelTest {
             double[][] truth = poly(v);
             // À 100, le seuil de coin (85°) dépasse un virage de 90° arrondi : les coins s'adoucissent volontairement.
             for (double s : new double[]{0.2, 0.41, 0.7}) {
-                BrushParams p = new BrushParams(); p.pressure = false; p.taper = 0; p.smoothing = s;
+                BrushParams p = new BrushParams(); p.pressure = false; p.velocityWidth = false; p.taper = 0; p.smoothing = s;
                 BrushStroke st = draw(truth, 700, 120, 0.8, p, 1);
                 double[] c = st.centerline(0.25);
                 double worst = 0;
@@ -144,7 +161,7 @@ public class FeelTest {
         // 4. Crayon « Straighten » : un tracé quasi droit donne peu de segments
         {
             double[][] truth = poly(new double[][]{{50, 50}, {400, 60}, {420, 250}});
-            BrushParams p = new BrushParams(); p.pressure = false; p.taper = 0; p.size = 2; p.straighten = true; p.smoothing = 0.5;
+            BrushParams p = new BrushParams(); p.pressure = false; p.velocityWidth = false; p.taper = 0; p.size = 2; p.straighten = true; p.smoothing = 0.5;
             BrushStroke st = draw(truth, 300, 60, 0.8, p, 1);
             check(st.segs.size() >= 2 && st.segs.size() <= 4, "Straighten : " + st.segs.size() + " segments droits pour 2 côtés + bruit (attendu 2 à 4)");
         }

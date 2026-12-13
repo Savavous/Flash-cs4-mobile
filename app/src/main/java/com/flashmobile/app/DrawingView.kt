@@ -50,7 +50,7 @@ class DrawingView(context: Context) : View(context) {
     val scene = Scene(550.0, 400.0)
     val brush = BrushParams()
     val pencil = BrushParams().apply {
-        size = 2.0; pressure = false; taper = 0.0; miterLimit = 3.0; smoothing = 0.5; straighten = true
+        size = 2.0; pressure = false; velocityWidth = false; taper = 0.0; miterLimit = 3.0; smoothing = 0.5; straighten = true
     }
     var strokeColor: Int = Color.BLACK
     var fillColor: Int = 0                       // 0 = aucun
@@ -721,7 +721,7 @@ class DrawingView(context: Context) : View(context) {
         liveCanvas?.drawColor(0, PorterDuff.Mode.CLEAR)
         hasCommit = false
         lastR = 0.0
-        engine = BrushEngine(p, zoom)
+        engine = BrushEngine(p, zoom).also { it.realPressure = stylusDown }
         feed(e)
     }
 

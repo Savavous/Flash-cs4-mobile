@@ -242,7 +242,7 @@ public class BrushTest {
     /** Réglages des scénarios historiques : jointures rondes, sans pointes, comme avant le style Flash. */
     static BrushParams base(double size) {
         BrushParams p = new BrushParams();
-        p.size = size; p.pressure = false; p.smoothing = 0.5; p.miterLimit = 1; p.taper = 0;
+        p.size = size; p.pressure = false; p.velocityWidth = false; p.smoothing = 0.5; p.miterLimit = 1; p.taper = 0;
         return p;
     }
 

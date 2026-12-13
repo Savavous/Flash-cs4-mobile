@@ -30,6 +30,10 @@ public final class BrushEngine {
     private boolean pFirst = true;
     private double cumLen;
     private double lastRawX, lastRawY;
+    private double rawPrevX, rawPrevY, rawPrevT, speedLP;
+    private boolean rawFirst = true;
+    /** Vrai si le périphérique fournit une vraie pression (stylet) ; sinon la largeur suit la vitesse. */
+    public boolean realPressure = false;
 
     /** x, y, rayon (avec pointe de départ), rayon de base, x brut, y brut. */
     private final List<double[]> pts = new ArrayList<>();
@@ -49,6 +53,15 @@ public final class BrushEngine {
 
     /** Ajoute un échantillon brut (coordonnées de scène, temps en secondes) et renvoie l'aperçu. */
     public Live add(double x, double y, double pressure, double tSec) {
+        // Vitesse écran lissée (px/s) pour la largeur dynamique sans pression.
+        if (rawFirst) { rawFirst = false; speedLP = 0; }
+        else {
+            double dtv = Math.max(tSec - rawPrevT, 1e-3);
+            double v = Math.hypot(x - rawPrevX, y - rawPrevY) * viewScale / dtv;
+            double a = dtv / (dtv + 0.06);
+            speedLP += a * (v - speedLP);
+        }
+        rawPrevX = x; rawPrevY = y; rawPrevT = tSec;
         lastRawX = x; lastRawY = y;
         filter.filter(x * viewScale, y * viewScale, tSec);
         double fx = filter.x() / viewScale, fy = filter.y() / viewScale;
@@ -62,10 +75,14 @@ public final class BrushEngine {
         }
         lastT = tSec;
         double baseR = params.radiusFor(lastP);
+        if (params.velocityWidth && !(params.pressure && realPressure)) {
+            double u = Math.max(0, Math.min(1, (speedLP - 400.0) / 1800.0));
+            baseR = 0.5 * params.size * (1.0 - 0.35 * u * u * (3 - 2 * u));
+        }
         double taperLen = params.taperLength();
 
         Live live = new Live();
-        double minD = 0.25 / viewScale;
+        double minD = 1.5 / viewScale;
         if (!pts.isEmpty()) {
             double[] l = pts.get(pts.size() - 1);
             double d = Math.hypot(fx - l[0], fy - l[1]);
@@ -373,7 +390,7 @@ public final class BrushEngine {
         int n = px.length;
         double[] cum = cumulative(px, py);
         double total = cum[n - 1];
-        double te = Math.min(len, 0.6 * total);
+        double te = Math.min(Math.max(len, params.taper * 0.25 * total), 0.6 * total);
         if (te < 1e-9) return;
         for (int i = 0; i < n; i++) {
             double d = total - cum[i];
